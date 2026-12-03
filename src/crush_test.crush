@@ -80,7 +80,7 @@ fn assert_contains(haystack, needle, label) {
 }
 
 fn assert_starts_with(text, prefix, label) {
-    if str.starts_with(text, prefix) != 1 {
+    if !str.starts_with(text, prefix) {
         fail(label + " — expected '" + text + "' to start with '" + prefix + "'")
     }
     return true
