@@ -1,0 +1,11 @@
+[capsule]
+name        = "crush-test"
+version     = "0.1.0"
+description = "Pure-Crush testing, property-testing, and benchmarking library with crush-diagnostics NDJSON, TAP v13, and JSON reporters."
+entry       = "src/crush_test.crush"
+language    = "crush"
+category    = "library"
+
+[capabilities]
+required = []
+optional = ["time.now_ms"]

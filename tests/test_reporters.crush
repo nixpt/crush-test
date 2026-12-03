@@ -1,0 +1,33 @@
+import crush_test { suite_new, suite_test, suite_skip, suite_exec, format_report, assert_eq, assert_contains, assert_starts_with }
+
+fn main() {
+    let inner = suite_new("sample", "tests/sample.crush")
+    suite_test(inner, "ok_case", || { assert_eq(1, 1, "one") })
+    suite_test(inner, "bad_case", || { assert_eq(1, 2, "mismatch") })
+    suite_skip(inner, "skip_case", "pending")
+
+    let report = suite_exec(inner, "")
+    assert_eq(report.passed, 1, "passed count")
+    assert_eq(report.failed, 1, "failed count")
+    assert_eq(report.skipped, 1, "skipped count")
+
+    // TAP v13 reporter
+    let tap = format_report(report, "tap")
+    assert_starts_with(tap, "TAP version 13", "tap header")
+    assert_contains(tap, "ok 1 - ok_case", "tap pass")
+    assert_contains(tap, "not ok 2 - bad_case", "tap fail")
+    assert_contains(tap, "# SKIP pending", "tap skip")
+
+    // JSON reporter
+    let js = format_report(report, "json")
+    let parsed = json.parse(js)
+    assert_eq(parsed.failed, 1, "json failed")
+
+    // crush-diagnostics canonical 7-field NDJSON reporter
+    let diag = format_report(report, "diag")
+    let first_line = str.split(diag, "\n")[0]
+    assert_starts_with(first_line, "{\"code\":\"T-FAIL\",\"level\":\"error\",\"file\":\"tests/sample.crush\",\"line\":0,\"col\":0,\"message\":", "canonical 7-field order")
+    assert_contains(first_line, "\"hint\":\"run `crush debug tests/sample.crush` to inspect\"", "debugger hint")
+
+    print("test_reporters: OK (text, tap, json, crush-diagnostics NDJSON verified)")
+}

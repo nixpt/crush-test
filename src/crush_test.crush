@@ -1,0 +1,335 @@
+// ============================================================================
+// crush_test — Pure-Crush Testing & Property-Testing Library (Zero Capabilities)
+// ============================================================================
+// Requires ZERO host capabilities (ambient stdlib only), so it works in
+// `squeeze test`, `crush-run -L src`, `crush-pkg`, and browser/wasm32 alike.
+//
+// Reporters:
+//   - "text" : human-readable summary
+//   - "tap"  : TAP version 13
+//   - "json" : structured JSON summary
+//   - "diag" : canonical 7-field `crush-diagnostics` NDJSON wire format
+//              (code, level, file, line, col, message, hint)
+// ============================================================================
+
+// --- Assertions (throw structured messages caught by suite_run) -------------
+
+fn fail(msg) {
+    throw "ASSERT: " + msg
+}
+
+fn assert_true(cond, msg) {
+    if not cond {
+        fail("expected true: " + msg)
+    }
+    return true
+}
+
+fn assert_false(cond, msg) {
+    if cond {
+        fail("expected false: " + msg)
+    }
+    return true
+}
+
+fn assert_eq(actual, expected, label) {
+    let a = json.stringify(actual)
+    let e = json.stringify(expected)
+    if a != e {
+        fail(label + " — expected " + e + ", got " + a)
+    }
+    return true
+}
+
+fn assert_ne(actual, unexpected, label) {
+    let a = json.stringify(actual)
+    let u = json.stringify(unexpected)
+    if a == u {
+        fail(label + " — expected value != " + u)
+    }
+    return true
+}
+
+fn assert_gt(a, b, label) {
+    if not (a > b) {
+        fail(label + " — expected " + conv.to_str(a) + " > " + conv.to_str(b))
+    }
+    return true
+}
+
+fn assert_lt(a, b, label) {
+    if not (a < b) {
+        fail(label + " — expected " + conv.to_str(a) + " < " + conv.to_str(b))
+    }
+    return true
+}
+
+fn assert_approx(actual, expected, eps, label) {
+    let diff = math.abs(actual - expected)
+    if diff > eps {
+        fail(label + " — expected " + conv.to_str(expected) + " +/- " + conv.to_str(eps) + ", got " + conv.to_str(actual))
+    }
+    return true
+}
+
+fn assert_contains(haystack, needle, label) {
+    if not str.contains(haystack, needle) {
+        fail(label + " — expected '" + haystack + "' to contain '" + needle + "'")
+    }
+    return true
+}
+
+fn assert_starts_with(text, prefix, label) {
+    if str.starts_with(text, prefix) != 1 {
+        fail(label + " — expected '" + text + "' to start with '" + prefix + "'")
+    }
+    return true
+}
+
+fn assert_throws(f, expected_substr, label) {
+    let threw = false
+    let err_msg = ""
+    try {
+        f()
+    } catch e {
+        threw = true
+        err_msg = conv.to_str(e)
+    }
+    if not threw {
+        fail(label + " — expected error containing '" + expected_substr + "', but nothing was thrown")
+    }
+    if str.len(expected_substr) > 0 && not str.contains(err_msg, expected_substr) {
+        fail(label + " — expected error containing '" + expected_substr + "', got '" + err_msg + "'")
+    }
+    return true
+}
+
+// --- Canonical crush-diagnostics 7-field NDJSON helper ----------------------
+// Exact field order pinned to crush-diagnostics: code, level, file, line, col, message, hint.
+
+fn diag_record(code, level, file, line, col, message, hint) {
+    return {"code": code, "level": level, "file": file, "line": line, "col": col, "message": message, "hint": hint}
+}
+
+fn diag_line(code, level, file, line, col, message, hint) {
+    return json.stringify(diag_record(code, level, file, line, col, message, hint))
+}
+
+// --- Suite Builder & Runner -------------------------------------------------
+
+fn suite_new(name, file) {
+    return {"name": name, "file": file, "cases": [], "before_each": [], "after_each": [], "covers": []}
+}
+
+fn suite_before_each(s, hook) {
+    let arr = s.before_each
+    arr.push(hook)
+    return s
+}
+
+fn suite_after_each(s, hook) {
+    let arr = s.after_each
+    arr.push(hook)
+    return s
+}
+
+fn suite_covers(s, target_fn) {
+    let arr = s.covers
+    arr.push(target_fn)
+    return s
+}
+
+fn suite_test(s, name, f) {
+    let arr = s.cases
+    arr.push({"name": name, "kind": "test", "skip": false, "reason": "", "fn": f, "rows": [], "seed": 0, "iters": 0, "gen": 0})
+    return s
+}
+
+fn suite_skip(s, name, reason) {
+    let arr = s.cases
+    arr.push({"name": name, "kind": "test", "skip": true, "reason": reason, "fn": 0, "rows": [], "seed": 0, "iters": 0, "gen": 0})
+    return s
+}
+
+// Table-driven / parameterized tests: runs `f(row)` for each row in `rows`.
+fn suite_each(s, name, rows, f) {
+    let arr = s.cases
+    arr.push({"name": name, "kind": "each", "skip": false, "reason": "", "fn": f, "rows": rows, "seed": 0, "iters": 0, "gen": 0})
+    return s
+}
+
+// Deterministic property-based test using Crush's math.seed(seed).
+// `gen(iter)` produces an input; `prop(input)` asserts invariants.
+fn suite_prop(s, name, seed, iters, gen, prop) {
+    let arr = s.cases
+    arr.push({"name": name, "kind": "prop", "skip": false, "reason": "", "fn": prop, "rows": [], "seed": seed, "iters": iters, "gen": gen})
+    return s
+}
+
+fn run_hooks(hooks) {
+    for i in 0..len(hooks) {
+        let h = hooks[i]
+        h()
+    }
+}
+
+fn run_single_case(s, c) {
+    if c.skip {
+        return {"name": c.name, "status": "skip", "error": c.reason}
+    }
+    let ok = true
+    let err_msg = ""
+    try {
+        run_hooks(s.before_each)
+        if c.kind == "test" {
+            let f = c.fn
+            f()
+        } else {
+            if c.kind == "each" {
+                let f = c.fn
+                let rows = c.rows
+                for r in 0..len(rows) {
+                    let row = rows[r]
+                    try {
+                        f(row)
+                    } catch e {
+                        throw "row[" + conv.to_str(r) + "]=" + json.stringify(row) + " -> " + conv.to_str(e)
+                    }
+                }
+            } else {
+                // Property test
+                math.seed(c.seed)
+                let gen = c.gen
+                let prop = c.fn
+                for k in 0..c.iters {
+                    let sample = gen(k)
+                    try {
+                        prop(sample)
+                    } catch e {
+                        throw "prop failed (seed=" + conv.to_str(c.seed) + ", iter=" + conv.to_str(k) + ", input=" + json.stringify(sample) + ") -> " + conv.to_str(e)
+                    }
+                }
+            }
+        }
+        run_hooks(s.after_each)
+    } catch e {
+        ok = false
+        err_msg = conv.to_str(e)
+        try {
+            run_hooks(s.after_each)
+        } catch _e2 {
+        }
+    }
+    if ok {
+        return {"name": c.name, "status": "pass", "error": ""}
+    }
+    return {"name": c.name, "status": "fail", "error": err_msg}
+}
+
+// Execute suite and return structured report (does not exit; use suite_finish to report & exit).
+fn suite_exec(s, filter) {
+    let results = []
+    let passed = 0
+    let failed = 0
+    let skipped = 0
+    let cases = s.cases
+    for i in 0..len(cases) {
+        let c = cases[i]
+        let matches = true
+        if str.len(filter) > 0 && not str.contains(c.name, filter) {
+            matches = false
+        }
+        if matches {
+            let res = run_single_case(s, c)
+            results.push(res)
+            if res.status == "pass" {
+                passed = passed + 1
+            } else {
+                if res.status == "fail" {
+                    failed = failed + 1
+                } else {
+                    skipped = skipped + 1
+                }
+            }
+        }
+    }
+    return {"suite": s.name, "file": s.file, "covers": s.covers, "passed": passed, "failed": failed, "skipped": skipped, "results": results}
+}
+
+// --- Reporters (text, tap, json, diag) --------------------------------------
+
+fn format_report(report, fmt) {
+    let lines = []
+    let results = report.results
+    if fmt == "json" {
+        return json.stringify(report)
+    }
+    if fmt == "tap" {
+        lines.push("TAP version 13")
+        lines.push("1.." + conv.to_str(len(results)))
+        for i in 0..len(results) {
+            let r = results[i]
+            let n = conv.to_str(i + 1)
+            if r.status == "pass" {
+                lines.push("ok " + n + " - " + r.name)
+            } else {
+                if r.status == "skip" {
+                    lines.push("ok " + n + " - " + r.name + " # SKIP " + r.error)
+                } else {
+                    lines.push("not ok " + n + " - " + r.name)
+                    lines.push("  ---")
+                    lines.push("  message: " + json.stringify(r.error))
+                    lines.push("  ...")
+                }
+            }
+        }
+        return str.join(lines, "\n")
+    }
+    if fmt == "diag" {
+        for i in 0..len(results) {
+            let r = results[i]
+            if r.status == "fail" {
+                let hint = "run `crush debug " + report.file + "` to inspect"
+                lines.push(diag_line("T-FAIL", "error", report.file, 0, 0, report.suite + "::" + r.name + ": " + r.error, hint))
+            } else {
+                if r.status == "skip" {
+                    lines.push(diag_line("T-SKIP", "note", report.file, 0, 0, report.suite + "::" + r.name + " skipped: " + r.error, ""))
+                }
+            }
+        }
+        if report.failed == 0 {
+            lines.push(diag_line("T-OK", "note", report.file, 0, 0, report.suite + ": " + conv.to_str(report.passed) + " passed, " + conv.to_str(report.skipped) + " skipped", ""))
+        }
+        return str.join(lines, "\n")
+    }
+    // Default: "text"
+    lines.push("running " + conv.to_str(len(results)) + " tests in " + report.suite)
+    for i in 0..len(results) {
+        let r = results[i]
+        if r.status == "pass" {
+            lines.push("  [PASS] " + r.name)
+        } else {
+            if r.status == "skip" {
+                lines.push("  [SKIP] " + r.name + " (" + r.error + ")")
+            } else {
+                lines.push("  [FAIL] " + r.name + " — " + r.error)
+            }
+        }
+    }
+    let summary_status = "ok"
+    if report.failed > 0 {
+        summary_status = "FAILED"
+    }
+    lines.push("test result: " + summary_status + ". " + conv.to_str(report.passed) + " passed; " + conv.to_str(report.failed) + " failed; " + conv.to_str(report.skipped) + " skipped")
+    return str.join(lines, "\n")
+}
+
+// Run suite, print formatted report, and exit(1) if any test failed (squeeze-compatible).
+fn suite_run(s, fmt, filter) {
+    let report = suite_exec(s, filter)
+    print(format_report(report, fmt))
+    if report.failed > 0 {
+        sys.exit(1)
+    }
+    return report
+}

@@ -1,0 +1,153 @@
+// ============================================================================
+// crush_bench — Pure-Crush Benchmarking & Regression Gate (requires --time)
+// ============================================================================
+// Kept separate from crush_test.crush so unit tests stay zero-capability.
+// Measures warmup + multi-sample wall time using time.now_ms(), computes
+// min / median (p50) / mean / p95 / max / ops_per_sec / mib_per_sec, and
+// compares against saved JSON baselines to catch performance regressions.
+// ============================================================================
+
+fn bench_new(suite_name) {
+    return {"suite": suite_name, "cases": []}
+}
+
+fn bench_case(b, name, warmup, iters, samples, f) {
+    let arr = b.cases
+    arr.push({"name": name, "warmup": warmup, "iters": iters, "samples": samples, "bytes": 0, "fn": f})
+    return b
+}
+
+fn bench_throughput(b, name, bytes_per_op, warmup, iters, samples, f) {
+    let arr = b.cases
+    arr.push({"name": name, "warmup": warmup, "iters": iters, "samples": samples, "bytes": bytes_per_op, "fn": f})
+    return b
+}
+
+// Insertion sort for numeric arrays (small sample sizes).
+fn sort_nums(arr) {
+    let out = []
+    for i in 0..len(arr) {
+        out.push(arr[i])
+    }
+    let n = len(out)
+    for i in 1..n {
+        let key = out[i]
+        let j = i - 1
+        while j >= 0 && out[j] > key {
+            out[j + 1] = out[j]
+            j = j - 1
+        }
+        out[j + 1] = key
+    }
+    return out
+}
+
+fn round2(x) {
+    return math.round(x * 100.0) / 100.0
+}
+
+fn run_bench_case(c) {
+    let f = c.fn
+    for _w in 0..c.warmup {
+        f()
+    }
+    let per_op_ms = []
+    let sum = 0.0
+    for _s in 0..c.samples {
+        let t0 = time.now_ms()
+        for _k in 0..c.iters {
+            f()
+        }
+        let t1 = time.now_ms()
+        let elapsed_ms = (t1 - t0) + 0.0
+        if elapsed_ms < 0.001 {
+            elapsed_ms = 0.001
+        }
+        let op_ms = elapsed_ms / (c.iters + 0.0)
+        per_op_ms.push(op_ms)
+        sum = sum + op_ms
+    }
+    let sorted = sort_nums(per_op_ms)
+    let n = len(sorted)
+    let min_ms = sorted[0]
+    let max_ms = sorted[n - 1]
+    let mean_ms = sum / (n + 0.0)
+    let p50_ms = sorted[n / 2]
+    let p95_idx = (n * 95) / 100
+    if p95_idx >= n {
+        p95_idx = n - 1
+    }
+    let p95_ms = sorted[p95_idx]
+    let ops_sec = 1000.0 / p50_ms
+    let mib_sec = 0.0
+    if c.bytes > 0 {
+        mib_sec = ((c.bytes + 0.0) * ops_sec) / 1048576.0
+    }
+    return {"name": c.name, "iters": c.iters, "samples": c.samples, "bytes": c.bytes, "min_ms": round2(min_ms), "p50_ms": round2(p50_ms), "mean_ms": round2(mean_ms), "p95_ms": round2(p95_ms), "max_ms": round2(max_ms), "ops_sec": round2(ops_sec), "mib_sec": round2(mib_sec)}
+}
+
+fn bench_exec(b) {
+    let results = []
+    for i in 0..len(b.cases) {
+        results.push(run_bench_case(b.cases[i]))
+    }
+    return {"suite": b.suite, "results": results}
+}
+
+fn bench_format(report, fmt) {
+    if fmt == "json" {
+        return json.stringify(report)
+    }
+    let lines = []
+    lines.push("benchmark suite: " + report.suite)
+    for i in 0..len(report.results) {
+        let r = report.results[i]
+        let name_col = str.pad_right(r.name, 30, " ")
+        let row = "  " + name_col + " p50=" + conv.to_str(r.p50_ms) + "ms  mean=" + conv.to_str(r.mean_ms) + "ms  p95=" + conv.to_str(r.p95_ms) + "ms  ops/s=" + conv.to_str(r.ops_sec)
+        if r.bytes > 0 {
+            row = row + "  MiB/s=" + conv.to_str(r.mib_sec)
+        }
+        lines.push(row)
+    }
+    return str.join(lines, "\n")
+}
+
+// Compare current bench report against baseline report; flag regressions > max_pct.
+fn bench_compare(baseline, current, max_pct) {
+    let base_map = {}
+    for i in 0..len(baseline.results) {
+        let br = baseline.results[i]
+        base_map[br.name] = br.p50_ms
+    }
+    let base_keys = collections.keys(base_map)
+    let regressions = []
+    let deltas = []
+    for i in 0..len(current.results) {
+        let cr = current.results[i]
+        let has_base = false
+        for j in 0..len(base_keys) {
+            if base_keys[j] == cr.name {
+                has_base = true
+            }
+        }
+        if has_base {
+            let b_ms = base_map[cr.name]
+            let pct = 0.0
+            if b_ms > 0.0 {
+                pct = ((cr.p50_ms - b_ms) / b_ms) * 100.0
+            }
+            let entry = {"name": cr.name, "baseline_p50_ms": b_ms, "current_p50_ms": cr.p50_ms, "delta_pct": round2(pct)}
+            deltas.push(entry)
+            if pct > max_pct {
+                regressions.push(entry)
+            }
+        }
+    }
+    return {"ok": len(regressions) == 0, "max_pct": max_pct, "deltas": deltas, "regressions": regressions}
+}
+
+fn bench_run(b, fmt) {
+    let report = bench_exec(b)
+    print(bench_format(report, fmt))
+    return report
+}

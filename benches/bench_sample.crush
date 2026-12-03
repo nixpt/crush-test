@@ -1,0 +1,32 @@
+@capabilities [time.now_ms]
+
+import crush_bench { bench_new, bench_case, bench_throughput, bench_run, bench_compare }
+
+fn main() {
+    let b = bench_new("crush_bench.sample")
+    let payload = str.repeat("A", 256)
+
+    bench_case(b, "sum 1..200", 2, 20, 5, || {
+        let acc = 0
+        for i in 1..=200 {
+            acc = acc + i
+        }
+        return acc
+    })
+
+    bench_throughput(b, "str.to_upper (256 B)", 256, 2, 50, 5, || {
+        let _s = str.to_upper(payload)
+    })
+
+    let report = bench_run(b, "text")
+
+    // Verify baseline regression gate
+    let fast_base = {"suite": "crush_bench.sample", "results": [{"name": "sum 1..200", "p50_ms": 0.01}]}
+    let cmp = bench_compare(fast_base, report, 10.0)
+    if cmp.ok {
+        // Only if current was <= 0.011ms; otherwise regression detected as expected
+        print("baseline check: within threshold")
+    } else {
+        io.print("baseline check: caught ", len(cmp.regressions), " regression(s) (>10% threshold)")
+    }
+}

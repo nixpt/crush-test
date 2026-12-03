@@ -1,0 +1,45 @@
+import crush_test { suite_new, suite_test, suite_skip, suite_each, suite_prop, suite_before_each, suite_after_each, suite_covers, suite_run, assert_eq, assert_ne, assert_true, assert_false, assert_gt, assert_lt, assert_approx, assert_contains, assert_starts_with, assert_throws }
+
+fn main() {
+    let s = suite_new("crush_test.assertions", "tests/test_assertions.crush")
+    suite_covers(s, "assert_eq")
+    suite_covers(s, "assert_throws")
+    suite_covers(s, "suite_each")
+    suite_covers(s, "suite_prop")
+
+    let hook_count = 0
+    suite_before_each(s, || { hook_count = hook_count + 1 })
+
+    suite_test(s, "equality and ordering", || {
+        assert_eq(2 + 2, 4, "int add")
+        assert_eq([1, 2], [1, 2], "array eq")
+        assert_ne("a", "b", "str ne")
+        assert_true(5 > 3, "gt bool")
+        assert_false(1 == 2, "eq false")
+        assert_gt(10, 2, "gt")
+        assert_lt(2, 10, "lt")
+        assert_approx(3.14159, 3.14, 0.01, "pi approx")
+        assert_contains("hello crush", "crush", "contains")
+        assert_starts_with("nullgrant-v1", "nullgrant", "starts_with")
+    })
+
+    suite_test(s, "assert_throws catches expected error", || {
+        assert_throws(|| { throw "boom: bad input" }, "bad input", "expected throw")
+    })
+
+    suite_test(s, "before_each hook ran", || {
+        assert_gt(hook_count, 0, "hook_count > 0")
+    })
+
+    suite_each(s, "table-driven squares", [[2, 4], [3, 9], [5, 25]], |row| {
+        assert_eq(row[0] * row[0], row[1], "square")
+    })
+
+    suite_prop(s, "addition is commutative", 42, 20, |_i| { return [math.random_int(0, 100), math.random_int(0, 100)] }, |pair| {
+        assert_eq(pair[0] + pair[1], pair[1] + pair[0], "commutativity")
+    })
+
+    suite_skip(s, "example skipped test", "demonstrates skip reporting")
+
+    suite_run(s, "text", "")
+}
