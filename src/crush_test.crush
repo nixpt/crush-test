@@ -14,25 +14,25 @@
 
 // --- Assertions (throw structured messages caught by suite_run) -------------
 
-fn fail(msg) {
+pub fn fail(msg) {
     throw "ASSERT: " + msg
 }
 
-fn assert_true(cond, msg) {
+pub fn assert_true(cond, msg) {
     if not cond {
         fail("expected true: " + msg)
     }
     return true
 }
 
-fn assert_false(cond, msg) {
+pub fn assert_false(cond, msg) {
     if cond {
         fail("expected false: " + msg)
     }
     return true
 }
 
-fn assert_eq(actual, expected, label) {
+pub fn assert_eq(actual, expected, label) {
     let a = json.stringify(actual)
     let e = json.stringify(expected)
     if a != e {
@@ -41,7 +41,7 @@ fn assert_eq(actual, expected, label) {
     return true
 }
 
-fn assert_ne(actual, unexpected, label) {
+pub fn assert_ne(actual, unexpected, label) {
     let a = json.stringify(actual)
     let u = json.stringify(unexpected)
     if a == u {
@@ -50,21 +50,21 @@ fn assert_ne(actual, unexpected, label) {
     return true
 }
 
-fn assert_gt(a, b, label) {
+pub fn assert_gt(a, b, label) {
     if not (a > b) {
         fail(label + " — expected " + conv.to_str(a) + " > " + conv.to_str(b))
     }
     return true
 }
 
-fn assert_lt(a, b, label) {
+pub fn assert_lt(a, b, label) {
     if not (a < b) {
         fail(label + " — expected " + conv.to_str(a) + " < " + conv.to_str(b))
     }
     return true
 }
 
-fn assert_approx(actual, expected, eps, label) {
+pub fn assert_approx(actual, expected, eps, label) {
     let diff = math.abs(actual - expected)
     if diff > eps {
         fail(label + " — expected " + conv.to_str(expected) + " +/- " + conv.to_str(eps) + ", got " + conv.to_str(actual))
@@ -72,21 +72,21 @@ fn assert_approx(actual, expected, eps, label) {
     return true
 }
 
-fn assert_contains(haystack, needle, label) {
+pub fn assert_contains(haystack, needle, label) {
     if not str.contains(haystack, needle) {
         fail(label + " — expected '" + haystack + "' to contain '" + needle + "'")
     }
     return true
 }
 
-fn assert_starts_with(text, prefix, label) {
+pub fn assert_starts_with(text, prefix, label) {
     if !str.starts_with(text, prefix) {
         fail(label + " — expected '" + text + "' to start with '" + prefix + "'")
     }
     return true
 }
 
-fn assert_throws(f, expected_substr, label) {
+pub fn assert_throws(f, expected_substr, label) {
     let threw = false
     let err_msg = ""
     try {
@@ -117,42 +117,42 @@ fn diag_line(code, level, file, line, col, message, hint) {
 
 // --- Suite Builder & Runner -------------------------------------------------
 
-fn suite_new(name, file) {
+pub fn suite_new(name, file) {
     return {"name": name, "file": file, "cases": [], "before_each": [], "after_each": [], "covers": []}
 }
 
-fn suite_before_each(s, hook) {
+pub fn suite_before_each(s, hook) {
     let arr = s.before_each
     arr.push(hook)
     return s
 }
 
-fn suite_after_each(s, hook) {
+pub fn suite_after_each(s, hook) {
     let arr = s.after_each
     arr.push(hook)
     return s
 }
 
-fn suite_covers(s, target_fn) {
+pub fn suite_covers(s, target_fn) {
     let arr = s.covers
     arr.push(target_fn)
     return s
 }
 
-fn suite_test(s, name, f) {
+pub fn suite_test(s, name, f) {
     let arr = s.cases
     arr.push({"name": name, "kind": "test", "skip": false, "reason": "", "fn": f, "rows": [], "seed": 0, "iters": 0, "gen": 0})
     return s
 }
 
-fn suite_skip(s, name, reason) {
+pub fn suite_skip(s, name, reason) {
     let arr = s.cases
     arr.push({"name": name, "kind": "test", "skip": true, "reason": reason, "fn": 0, "rows": [], "seed": 0, "iters": 0, "gen": 0})
     return s
 }
 
 // Table-driven / parameterized tests: runs `f(row)` for each row in `rows`.
-fn suite_each(s, name, rows, f) {
+pub fn suite_each(s, name, rows, f) {
     let arr = s.cases
     arr.push({"name": name, "kind": "each", "skip": false, "reason": "", "fn": f, "rows": rows, "seed": 0, "iters": 0, "gen": 0})
     return s
@@ -160,7 +160,7 @@ fn suite_each(s, name, rows, f) {
 
 // Deterministic property-based test using Crush's math.seed(seed).
 // `gen(iter)` produces an input; `prop(input)` asserts invariants.
-fn suite_prop(s, name, seed, iters, gen, prop) {
+pub fn suite_prop(s, name, seed, iters, gen, prop) {
     let arr = s.cases
     arr.push({"name": name, "kind": "prop", "skip": false, "reason": "", "fn": prop, "rows": [], "seed": seed, "iters": iters, "gen": gen})
     return s
@@ -227,7 +227,7 @@ fn run_single_case(s, c) {
 }
 
 // Execute suite and return structured report (does not exit; use suite_finish to report & exit).
-fn suite_exec(s, filter) {
+pub fn suite_exec(s, filter) {
     let results = []
     let passed = 0
     let failed = 0
@@ -258,7 +258,7 @@ fn suite_exec(s, filter) {
 
 // --- Reporters (text, tap, json, diag) --------------------------------------
 
-fn format_report(report, fmt) {
+pub fn format_report(report, fmt) {
     let lines = []
     let results = report.results
     if fmt == "json" {
@@ -325,7 +325,7 @@ fn format_report(report, fmt) {
 }
 
 // Run suite, print formatted report, and exit(1) if any test failed (squeeze-compatible).
-fn suite_run(s, fmt, filter) {
+pub fn suite_run(s, fmt, filter) {
     let report = suite_exec(s, filter)
     print(format_report(report, fmt))
     if report.failed > 0 {
