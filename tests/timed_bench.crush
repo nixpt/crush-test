@@ -1,0 +1,48 @@
+@capabilities [time.now_ms]
+
+import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true, assert_gt, assert_lt, assert_throws }
+import crush_bench { bench_new, bench_case, bench_exec, bench_format, bench_compare }
+
+// Needs --time (run-tests.sh runs tests/timed_*.crush with it).
+
+fn main() {
+    let s = suite_new("crush_bench", "tests/timed_bench.crush")
+
+    suite_test(s, "sub-millisecond operations get a real per-op time", || {
+        let b = bench_new("fast")
+        bench_case(b, "tiny", 1, 1, 3, || { return 1 + 1 })
+        let r = bench_exec(b).results[0]
+        assert_eq(r.too_fast, false, "measurable")
+        assert_gt(r.batch, 1, "batch grew past one call")
+        assert_gt(r.p50_ms, 0.0, "p50 above zero")
+        assert_lt(r.p50_ms, 1.0, "p50 below 1 ms")
+        assert_gt(r.ops_sec, 1000.0, "ops/s above 1000")
+    })
+
+    suite_test(s, "bench_compare flags a regression in a fast case", || {
+        let b = bench_new("fast")
+        bench_case(b, "tiny", 1, 1, 3, || { return 1 + 1 })
+        let cur = bench_exec(b)
+        let half = cur.results[0].p50_ms / 2.0
+        let base = {"suite": "fast", "results": [{"name": "tiny", "p50_ms": half}]}
+        let cmp = bench_compare(base, cur, 10.0)
+        assert_eq(cmp.ok, false, "2x slower is a regression")
+        assert_eq(len(cmp.regressions), 1, "one regression")
+    })
+
+    suite_test(s, "text report has no fake zero timings", || {
+        let b = bench_new("fast")
+        bench_case(b, "tiny", 1, 1, 3, || { return 1 + 1 })
+        let txt = bench_format(bench_exec(b), "text")
+        assert_true(not str.contains(txt, "p50=0.0ms"), "no p50=0.0ms")
+    })
+
+    suite_test(s, "samples=0 and iters=0 are rejected with a clear error", || {
+        let b = bench_new("bad")
+        assert_throws(|| { bench_case(b, "no-samples", 0, 1, 0, || { return 1 }) }, "samples must be", "samples=0")
+        assert_throws(|| { bench_case(b, "no-iters", 0, 0, 3, || { return 1 }) }, "iters must be", "iters=0")
+        assert_throws(|| { bench_case(b, "neg-warmup", -1, 1, 3, || { return 1 }) }, "warmup must be", "warmup=-1")
+    })
+
+    suite_run(s, "text", "")
+}

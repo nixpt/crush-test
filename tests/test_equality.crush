@@ -1,0 +1,93 @@
+import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_ne, assert_approx, assert_throws, assert_contains, deep_equal }
+
+// Regression tests for 0.1.1: assert_eq / assert_ne compare structurally,
+// not by json.stringify output, and assert_approx rejects NaN.
+
+fn nan() {
+    return math.sqrt(-1.0)
+}
+
+fn inf() {
+    return 1.0e308 * 10.0
+}
+
+fn main() {
+    let s = suite_new("crush_test.equality", "tests/test_equality.crush")
+
+    suite_test(s, "NaN and infinities are not 0", || {
+        assert_throws(|| { assert_eq(nan(), 0, "nan-vs-0") }, "nan-vs-0", "NaN != 0")
+        assert_throws(|| { assert_eq(inf(), 0, "inf-vs-0") }, "inf-vs-0", "inf != 0")
+        assert_throws(|| { assert_eq(inf(), 0.0 - inf(), "inf-vs-neginf") }, "inf-vs-neginf", "inf != -inf")
+        assert_ne(inf(), 0, "assert_ne(inf, 0) passes")
+        assert_ne(inf(), 0.0 - inf(), "assert_ne(inf, -inf) passes")
+        assert_eq(inf(), inf(), "inf == inf")
+        assert_eq(0.0 - inf(), 0.0 - inf(), "-inf == -inf")
+    })
+
+    suite_test(s, "NaN is never equal, not even to NaN", || {
+        assert_throws(|| { assert_eq(nan(), nan(), "nan-vs-nan") }, "nan-vs-nan", "NaN != NaN")
+        assert_ne(nan(), nan(), "assert_ne(NaN, NaN) passes")
+        assert_throws(|| { assert_eq([1, nan()], [1, nan()], "nested-nan") }, "nested-nan", "nested NaN")
+    })
+
+    suite_test(s, "map key order is ignored", || {
+        assert_eq({"a": 1, "b": 2}, {"b": 2, "a": 1}, "reordered map")
+        assert_eq({"x": {"a": [1, 2], "b": null}}, {"x": {"b": null, "a": [1, 2]}}, "nested reordered map")
+        assert_throws(|| { assert_eq({"a": 1}, {"a": 1, "b": 2}, "extra-key") }, "extra-key", "extra key")
+        assert_throws(|| { assert_eq({"a": 1, "b": 2}, {"a": 1, "c": 2}, "other-key") }, "other-key", "different key")
+        assert_throws(|| { assert_eq({"a": 1}, {"a": 2}, "other-val") }, "other-val", "different value")
+    })
+
+    suite_test(s, "Int and Float compare by value", || {
+        assert_eq(1, 1.0, "1 == 1.0")
+        assert_eq([1, 2.0], [1.0, 2], "array of mixed numbers")
+        assert_throws(|| { assert_eq(1, 1.5, "int-vs-float") }, "int-vs-float", "1 != 1.5")
+    })
+
+    suite_test(s, "types are not coerced", || {
+        assert_throws(|| { assert_eq("1", 1, "str-vs-int") }, "str-vs-int", "string vs int")
+        assert_throws(|| { assert_eq(null, 0, "null-vs-0") }, "null-vs-0", "null vs 0")
+        assert_throws(|| { assert_eq(false, 0, "false-vs-0") }, "false-vs-0", "false vs 0")
+        assert_throws(|| { assert_eq([1, 2], [1, 2, 3], "len") }, "len", "array length")
+        assert_throws(|| { assert_eq([1, 2], {"0": 1, "1": 2}, "arr-vs-map") }, "arr-vs-map", "array vs map")
+        assert_ne([2, 1], [1, 2], "array order matters")
+    })
+
+    suite_test(s, "deep_equal is exported", || {
+        assert_eq(deep_equal({"a": [1, {"b": 2}]}, {"a": [1.0, {"b": 2}]}), true, "deep_equal true")
+        assert_eq(deep_equal("a", "b"), false, "deep_equal false")
+    })
+
+    suite_test(s, "failure message shows both values, NaN and inf included", || {
+        let msg = ""
+        try {
+            assert_eq(nan(), inf(), "show")
+        } catch e {
+            msg = conv.to_str(e)
+        }
+        assert_contains(msg, "NaN", "message names NaN")
+        assert_contains(msg, "inf", "message names inf")
+        try {
+            assert_eq({"k": "v"}, [1], "show2")
+        } catch e {
+            msg = conv.to_str(e)
+        }
+        assert_contains(msg, "\"k\"", "message shows the map")
+        assert_contains(msg, "[1]", "message shows the array")
+    })
+
+    suite_test(s, "assert_approx fails on NaN", || {
+        assert_throws(|| { assert_approx(nan(), 1.0, 0.1, "approx-nan-actual") }, "approx-nan-actual", "NaN actual")
+        assert_throws(|| { assert_approx(1.0, nan(), 0.1, "approx-nan-expected") }, "approx-nan-expected", "NaN expected")
+        assert_throws(|| { assert_approx(inf(), 0.0, 0.1, "approx-inf") }, "approx-inf", "inf vs 0")
+        assert_approx(inf(), inf(), 0.1, "inf approx inf")
+        assert_approx(1, 1.05, 0.1, "int vs float")
+    })
+
+    suite_test(s, "assert_approx rejects a negative or NaN eps", || {
+        assert_throws(|| { assert_approx(1.0, 1.0, -0.1, "neg-eps") }, "eps must be", "negative eps")
+        assert_throws(|| { assert_approx(1.0, 1.0, nan(), "nan-eps") }, "eps must be", "NaN eps")
+    })
+
+    suite_run(s, "text", "")
+}

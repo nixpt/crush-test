@@ -29,5 +29,31 @@ fn main() {
     assert_starts_with(first_line, "{\"code\":\"T-FAIL\",\"level\":\"error\",\"file\":\"tests/sample.crush\",\"line\":0,\"col\":0,\"message\":", "canonical 7-field order")
     assert_contains(first_line, "\"hint\":\"run `crush debug tests/sample.crush` to inspect\"", "debugger hint")
 
+    // TAP: newlines in names and skip reasons must not break the stream,
+    // and `#` in a description must be escaped so it is not read as a directive.
+    let tricky = suite_new("tricky", "tests/tricky.crush")
+    suite_test(tricky, "multi\nline name", || { assert_eq(1, 1, "one") })
+    suite_test(tricky, "issue #12 regression", || { assert_eq(1, 1, "one") })
+    suite_skip(tricky, "skipped\nname", "needs\na network")
+    suite_test(tricky, "fails #3\nhere", || { assert_eq(1, 2, "two\nlines") })
+    let tr = suite_exec(tricky, "")
+    let tap2 = format_report(tr, "tap")
+    let tap_lines = str.split(tap2, "\n")
+    // header, plan, 4 results, plus the 3-line YAML block of the one failure
+    assert_eq(len(tap_lines), 9, "one TAP line per result (plus YAML block)")
+    assert_eq(tap_lines[2], "ok 1 - multi line name", "newline in name")
+    assert_eq(tap_lines[3], "ok 2 - issue \\#12 regression", "# escaped in name")
+    assert_eq(tap_lines[4], "ok 3 - skipped name # SKIP needs a network", "skip directive survives newlines")
+    assert_eq(tap_lines[5], "not ok 4 - fails \\#3 here", "failure line")
+
+    // NDJSON: every line of the diag reporter is a JSON object.
+    let diag2 = format_report(tr, "diag")
+    let dlines = str.split(diag2, "\n")
+    assert_eq(len(dlines), 2, "one diag record per fail/skip")
+    for i in 0..len(dlines) {
+        let rec = json.parse(dlines[i])
+        assert_eq(collections.keys(rec), ["code", "level", "file", "line", "col", "message", "hint"], "diag record fields")
+    }
+
     print("test_reporters: OK (text, tap, json, crush-diagnostics NDJSON verified)")
 }
