@@ -32,20 +32,110 @@ pub fn assert_false(cond, msg) {
     return true
 }
 
+// --- Structural equality -----------------------------------------------------
+// deep_equal(a, b) recurses into arrays and maps. Map key order is ignored.
+// Numbers compare by value, so Int 1 equals Float 1.0. NaN is never equal to
+// anything, itself included, so assert_eq(NaN, NaN) fails (as in most test
+// frameworks); +inf and -inf are each equal only to themselves.
+
+fn is_number_type(t) {
+    return t == "int" || t == "float"
+}
+
+fn map_has_key(keys, k) {
+    for i in 0..len(keys) {
+        if keys[i] == k {
+            return true
+        }
+    }
+    return false
+}
+
+pub fn deep_equal(a, b) {
+    let ta = conv.type_of(a)
+    let tb = conv.type_of(b)
+    if is_number_type(ta) && is_number_type(tb) {
+        if a != a || b != b {
+            return false
+        }
+        return a == b
+    }
+    if ta != tb {
+        return false
+    }
+    if ta == "array" {
+        if len(a) != len(b) {
+            return false
+        }
+        for i in 0..len(a) {
+            if not deep_equal(a[i], b[i]) {
+                return false
+            }
+        }
+        return true
+    }
+    if ta == "map" {
+        let ka = collections.keys(a)
+        let kb = collections.keys(b)
+        if len(ka) != len(kb) {
+            return false
+        }
+        for i in 0..len(ka) {
+            let k = ka[i]
+            if not map_has_key(kb, k) {
+                return false
+            }
+            if not deep_equal(a[k], b[k]) {
+                return false
+            }
+        }
+        return true
+    }
+    return a == b
+}
+
+// Readable rendering for failure messages. Unlike json.stringify, it keeps
+// NaN, inf and -inf (stringify writes them as 0).
+pub fn show_value(v) {
+    let t = conv.type_of(v)
+    if is_number_type(t) {
+        return conv.to_str(v)
+    }
+    if t == "string" {
+        return json.stringify(v)
+    }
+    if t == "array" {
+        let parts = []
+        for i in 0..len(v) {
+            parts.push(show_value(v[i]))
+        }
+        return "[" + str.join(parts, ",") + "]"
+    }
+    if t == "map" {
+        let keys = collections.keys(v)
+        let parts = []
+        for i in 0..len(keys) {
+            let k = keys[i]
+            parts.push(json.stringify(k) + ":" + show_value(v[k]))
+        }
+        return "{" + str.join(parts, ",") + "}"
+    }
+    if t == "null" || t == "bool" {
+        return json.stringify(v)
+    }
+    return conv.to_str(v)
+}
+
 pub fn assert_eq(actual, expected, label) {
-    let a = json.stringify(actual)
-    let e = json.stringify(expected)
-    if a != e {
-        fail(label + " — expected " + e + ", got " + a)
+    if not deep_equal(actual, expected) {
+        fail(label + " — expected " + show_value(expected) + ", got " + show_value(actual))
     }
     return true
 }
 
 pub fn assert_ne(actual, unexpected, label) {
-    let a = json.stringify(actual)
-    let u = json.stringify(unexpected)
-    if a == u {
-        fail(label + " — expected value != " + u)
+    if deep_equal(actual, unexpected) {
+        fail(label + " — expected value != " + show_value(unexpected))
     }
     return true
 }
@@ -64,10 +154,19 @@ pub fn assert_lt(a, b, label) {
     return true
 }
 
+// Passes when |actual - expected| <= eps. NaN on either side always fails;
+// an infinity passes only against the same infinity. eps must be a
+// non-negative number (a negative or NaN eps is an error, not a pass).
 pub fn assert_approx(actual, expected, eps, label) {
+    if not is_number_type(conv.type_of(eps)) || eps != eps || eps < 0 {
+        fail(label + " — eps must be a non-negative number, got " + show_value(eps))
+    }
+    if actual == expected && actual == actual {
+        return true
+    }
     let diff = math.abs(actual - expected)
-    if diff > eps {
-        fail(label + " — expected " + conv.to_str(expected) + " +/- " + conv.to_str(eps) + ", got " + conv.to_str(actual))
+    if not (diff <= eps) {
+        fail(label + " — expected " + show_value(expected) + " +/- " + show_value(eps) + ", got " + show_value(actual))
     }
     return true
 }
@@ -258,6 +357,20 @@ pub fn suite_exec(s, filter) {
 
 // --- Reporters (text, tap, json, diag) --------------------------------------
 
+// TAP lines cannot span lines: CR/LF become spaces.
+fn tap_one_line(text) {
+    let t = str.replace(text, "\r\n", " ")
+    t = str.replace(t, "\n", " ")
+    return str.replace(t, "\r", " ")
+}
+
+// A TAP description escapes `\` and `#` (TAP v13), so a `#` in a test name is
+// not read as the start of a directive.
+fn tap_desc(name) {
+    let t = str.replace(tap_one_line(name), "\\", "\\\\")
+    return str.replace(t, "#", "\\#")
+}
+
 pub fn format_report(report, fmt) {
     let lines = []
     let results = report.results
@@ -271,12 +384,12 @@ pub fn format_report(report, fmt) {
             let r = results[i]
             let n = conv.to_str(i + 1)
             if r.status == "pass" {
-                lines.push("ok " + n + " - " + r.name)
+                lines.push("ok " + n + " - " + tap_desc(r.name))
             } else {
                 if r.status == "skip" {
-                    lines.push("ok " + n + " - " + r.name + " # SKIP " + r.error)
+                    lines.push("ok " + n + " - " + tap_desc(r.name) + " # SKIP " + tap_one_line(r.error))
                 } else {
-                    lines.push("not ok " + n + " - " + r.name)
+                    lines.push("not ok " + n + " - " + tap_desc(r.name))
                     lines.push("  ---")
                     lines.push("  message: " + json.stringify(r.error))
                     lines.push("  ...")

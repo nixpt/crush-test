@@ -1,0 +1,12 @@
+import crush_test { suite_new, suite_test, suite_skip, suite_exec, format_report, assert_eq }
+
+// Prints a TAP v13 stream with awkward names (newlines, `#`) for
+// tests/check_tap.pl, which parses it with perl's TAP::Parser.
+fn main() {
+    let s = suite_new("tricky", "tests/fixtures/tap_tricky.crush")
+    suite_test(s, "multi\nline name", || { assert_eq(1, 1, "one") })
+    suite_test(s, "issue #12 regression", || { assert_eq(1, 1, "one") })
+    suite_skip(s, "skipped\nname", "needs\na network")
+    suite_test(s, "fails #3\nhere", || { assert_eq(1, 2, "two\nlines") })
+    print(format_report(suite_exec(s, ""), "tap"))
+}
