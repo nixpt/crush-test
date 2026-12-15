@@ -15,17 +15,17 @@ if [ -z "$CRUSH_RUN" ]; then
     fi
 fi
 
-echo "=== 1. Zero-capability audit on src/crush_test.crush ==="
+echo "=== 1. Capability audit on src/crush_test.crush (crush-run caps; ambient print/exit are not reported) ==="
 if [ "$(basename "$CRUSH_RUN")" = "crush" ]; then
     echo "SKIP: the audit needs crush-run (\`crush-run caps\`); set CRUSH_RUN=/path/to/crush-run"
 else
     CAPS_OUT="$("$CRUSH_RUN" caps "$ROOT/src/crush_test.crush")"
     echo "$CAPS_OUT"
     if echo "$CAPS_OUT" | grep -qE "needs these grants to run:"; then
-        echo "FAIL: crush_test.crush must require zero host capabilities"
+        echo "FAIL: crush_test.crush must require no declared grants"
         exit 1
     fi
-    echo "OK: crush_test.crush requires zero capabilities"
+    echo "OK: crush_test.crush requires no declared grants"
 fi
 
 echo ""

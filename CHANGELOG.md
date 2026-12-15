@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2
+
+### Fixed
+
+- `capsule.toml` `[capabilities] required` now lists what the capsule really uses,
+  ambient powers included: `io.print` and `sys.exit` (`suite_run`) and
+  `time.now_ms` (`crush_bench`, previously only `optional`). Headers and README no
+  longer claim zero capabilities. No code change.
+
 ## 0.1.1
 
 ### Fixed

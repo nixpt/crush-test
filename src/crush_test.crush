@@ -1,8 +1,10 @@
 // ============================================================================
-// crush_test — Pure-Crush Testing & Property-Testing Library (Zero Capabilities)
+// crush_test — Pure-Crush Testing & Property-Testing Library (io.print, sys.exit)
 // ============================================================================
-// Requires ZERO host capabilities (ambient stdlib only), so it works in
-// `squeeze test`, `crush-run -L src`, `crush-pkg`, and browser/wasm32 alike.
+// Assertions, builders and reporters are pure. Only suite_run uses host
+// powers: io.print (the report) and sys.exit (exit 1 on failure); use
+// suite_exec + format_report to stay capability-free. crush_bench adds
+// time.now_ms.
 //
 // Reporters:
 //   - "text" : human-readable summary

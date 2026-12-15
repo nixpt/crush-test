@@ -6,7 +6,7 @@ Designed to complement [`squeeze`](https://github.com/nixpt/squeeze) (Crush's `c
 
 ## Modules
 
-- **`src/crush_test.crush` (zero capabilities required):**
+- **`src/crush_test.crush` (assertions and reporters are pure; `suite_run` needs `io.print` and `sys.exit`):**
   - Assertions: `assert_eq`, `assert_ne`, `assert_true`, `assert_false`, `assert_gt`, `assert_lt`, `assert_approx`, `assert_contains`, `assert_starts_with`, `assert_throws`.
   - `assert_eq` / `assert_ne` use `deep_equal`, a structural comparison: it recurses into arrays and maps, ignores map key order, and compares numbers by value (`1` equals `1.0`). NaN is never equal to anything, so `assert_eq(NaN, NaN)` fails, as in most test frameworks; `inf` and `-inf` are each equal only to themselves. Failure messages show both values (NaN and infinities included).
   - `assert_approx(actual, expected, eps, label)` fails when either side is NaN, and rejects a negative or NaN `eps`.
@@ -27,7 +27,7 @@ Add as a `squeeze` / `crush-pkg` dependency in `capsule.toml`:
 [[dependencies]]
 name = "crush_test"
 git = "https://github.com/nixpt/crush-test"
-tag = "v0.1.1"
+tag = "v0.1.2"
 ```
 
 Then import it by name; the benchmark module is a submodule of the package:
