@@ -27,7 +27,7 @@ Add as a `squeeze` / `crush-pkg` dependency in `capsule.toml`:
 [[dependencies]]
 name = "crush_test"
 git = "https://github.com/nixpt/crush-test"
-tag = "v0.1.2"
+tag = "v0.1.3"
 ```
 
 Then import it by name; the benchmark module is a submodule of the package:

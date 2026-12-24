@@ -280,6 +280,7 @@ fn run_single_case(s, c) {
     }
     let ok = true
     let err_msg = ""
+    let after_started = false
     try {
         run_hooks(s.before_each)
         if c.kind == "test" {
@@ -312,13 +313,19 @@ fn run_single_case(s, c) {
                 }
             }
         }
+        after_started = true
         run_hooks(s.after_each)
     } catch e {
         ok = false
         err_msg = conv.to_str(e)
-        try {
-            run_hooks(s.after_each)
-        } catch _e2 {
+        // Run after_each after a hook or test failure, but only if it was not
+        // already running when the error was thrown (a throwing after_each hook
+        // must not run a second time).
+        if not after_started {
+            try {
+                run_hooks(s.after_each)
+            } catch _e2 {
+            }
         }
     }
     if ok {

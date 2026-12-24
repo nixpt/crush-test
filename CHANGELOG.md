@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.3
+
+### Fixed
+
+- `suite_after_each`: an `after_each` hook that throws no longer runs a second
+  time from the error handler. The test is marked failed with the hook's error
+  and the hook runs once.
+
+### Added
+
+- Tests for suite hooks (including a throwing `after_each`), `suite_exec`
+  substring filtering, text / JSON / crush-diagnostics reporter output
+  (including the passing-suite `T-OK` record), assertion failure messages,
+  `suite_each` / `suite_prop` failure details and property reproducibility, and
+  benchmark throughput (`bytes`, `MiB/s`, JSON) and `bench_compare` edge cases
+  (faster, missing baseline, unmeasured `too_fast`).
+
 ## 0.1.2
 
 ### Fixed

@@ -1,7 +1,8 @@
-import crush_test { suite_new, suite_test, suite_skip, suite_exec, format_report, assert_eq, assert_contains, assert_starts_with }
+import crush_test { suite_new, suite_test, suite_skip, suite_covers, suite_exec, format_report, assert_eq, assert_contains, assert_starts_with }
 
 fn main() {
     let inner = suite_new("sample", "tests/sample.crush")
+    suite_covers(inner, "assert_eq")
     suite_test(inner, "ok_case", || { assert_eq(1, 1, "one") })
     suite_test(inner, "bad_case", || { assert_eq(1, 2, "mismatch") })
     suite_skip(inner, "skip_case", "pending")
@@ -10,6 +11,16 @@ fn main() {
     assert_eq(report.passed, 1, "passed count")
     assert_eq(report.failed, 1, "failed count")
     assert_eq(report.skipped, 1, "skipped count")
+
+    // Text reporter
+    let text = format_report(report, "text")
+    let tlines = str.split(text, "\n")
+    assert_eq(len(tlines), 5, "header, 3 results, summary")
+    assert_eq(tlines[0], "running 3 tests in sample", "text header")
+    assert_eq(tlines[1], "  [PASS] ok_case", "text pass")
+    assert_eq(tlines[2], "  [FAIL] bad_case — ASSERT: mismatch — expected 2, got 1", "text fail")
+    assert_eq(tlines[3], "  [SKIP] skip_case (pending)", "text skip")
+    assert_eq(tlines[4], "test result: FAILED. 1 passed; 1 failed; 1 skipped", "text summary")
 
     // TAP v13 reporter
     let tap = format_report(report, "tap")
@@ -21,13 +32,54 @@ fn main() {
     // JSON reporter
     let js = format_report(report, "json")
     let parsed = json.parse(js)
+    assert_eq(parsed.suite, "sample", "json suite")
+    assert_eq(parsed.file, "tests/sample.crush", "json file")
+    assert_eq(parsed.covers, ["assert_eq"], "json covers")
+    assert_eq(parsed.passed, 1, "json passed")
     assert_eq(parsed.failed, 1, "json failed")
+    assert_eq(parsed.skipped, 1, "json skipped")
+    assert_eq(len(parsed.results), 3, "json results")
+    assert_eq(parsed.results[0].status, "pass", "json pass status")
+    assert_eq(parsed.results[1].status, "fail", "json fail status")
+    assert_eq(parsed.results[2].status, "skip", "json skip status")
+    assert_eq(parsed.results[2].error, "pending", "json skip reason")
 
     // crush-diagnostics canonical 7-field NDJSON reporter
     let diag = format_report(report, "diag")
     let first_line = str.split(diag, "\n")[0]
     assert_starts_with(first_line, "{\"code\":\"T-FAIL\",\"level\":\"error\",\"file\":\"tests/sample.crush\",\"line\":0,\"col\":0,\"message\":", "canonical 7-field order")
     assert_contains(first_line, "\"hint\":\"run `crush debug tests/sample.crush` to inspect\"", "debugger hint")
+    let dlines0 = str.split(diag, "\n")
+    assert_eq(len(dlines0), 2, "fail and skip records, no T-OK when anything failed")
+    let fail_rec = json.parse(dlines0[0])
+    assert_contains(fail_rec.message, "sample::bad_case: ASSERT: mismatch", "diag fail message")
+    let skip_rec = json.parse(dlines0[1])
+    assert_eq(skip_rec.code, "T-SKIP", "diag skip code")
+    assert_eq(skip_rec.level, "note", "diag skip level")
+    assert_eq(skip_rec.message, "sample::skip_case skipped: pending", "diag skip message")
+    assert_eq(skip_rec.hint, "", "diag skip hint")
+
+    // A passing suite gets only a T-OK summary record (no per-test pass lines).
+    let passing = suite_new("all_good", "tests/all_good.crush")
+    suite_test(passing, "a", || { assert_eq(1, 1, "one") })
+    suite_test(passing, "b", || { assert_eq(2, 2, "two") })
+    let pr = suite_exec(passing, "")
+    let ptext = format_report(pr, "text")
+    let ptlines = str.split(ptext, "\n")
+    assert_eq(ptlines[0], "running 2 tests in all_good", "passing text header")
+    assert_eq(ptlines[1], "  [PASS] a", "passing text a")
+    assert_eq(ptlines[2], "  [PASS] b", "passing text b")
+    assert_eq(ptlines[3], "test result: ok. 2 passed; 0 failed; 0 skipped", "passing text summary")
+    let pdiag = format_report(pr, "diag")
+    let pdlines = str.split(pdiag, "\n")
+    assert_eq(len(pdlines), 1, "one T-OK record for a passing suite")
+    let ok_rec = json.parse(pdlines[0])
+    assert_eq(collections.keys(ok_rec), ["code", "level", "file", "line", "col", "message", "hint"], "T-OK fields")
+    assert_eq(ok_rec.code, "T-OK", "T-OK code")
+    assert_eq(ok_rec.level, "note", "T-OK level")
+    assert_eq(ok_rec.file, "tests/all_good.crush", "T-OK file")
+    assert_eq(ok_rec.message, "all_good: 2 passed, 0 skipped", "T-OK message")
+    assert_eq(ok_rec.hint, "", "T-OK hint")
 
     // TAP: newlines in names and skip reasons must not break the stream,
     // and `#` in a description must be escaped so it is not read as a directive.

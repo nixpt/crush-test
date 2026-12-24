@@ -1,0 +1,123 @@
+import crush_test { suite_new, suite_test, suite_each, suite_prop, suite_before_each, suite_after_each, suite_exec, suite_run, assert_eq, assert_ne, assert_true, assert_false, assert_gt, assert_lt, assert_approx, assert_contains, assert_starts_with, assert_throws }
+
+// Coverage for suite hooks, filtering, table/property failure details, and
+// the failure messages of the assertion helpers.
+
+fn nan() {
+    return math.sqrt(-1.0)
+}
+
+fn main() {
+    let s = suite_new("crush_test.suite_api", "tests/test_suite.crush")
+
+    suite_test(s, "before_each and after_each run for every test, pass or fail", || {
+        let starts = 0
+        let ends = 0
+        let inner = suite_new("hooks", "tests/hooks.crush")
+        suite_before_each(inner, || { starts = starts + 1 })
+        suite_after_each(inner, || { ends = ends + 1 })
+        suite_test(inner, "ok", || { assert_eq(1, 1, "one") })
+        suite_test(inner, "bad", || { assert_eq(1, 2, "two") })
+        let r = suite_exec(inner, "")
+        assert_eq(r.passed, 1, "one passes")
+        assert_eq(r.failed, 1, "one fails")
+        assert_eq(starts, 2, "before_each ran twice")
+        assert_eq(ends, 2, "after_each ran twice")
+        assert_eq(r.results[0].status, "pass", "first status")
+        assert_eq(r.results[1].status, "fail", "second status")
+        assert_contains(r.results[1].error, "two", "failure keeps the label")
+    })
+
+    suite_test(s, "after_each runs once even when the hook itself throws", || {
+        let after_runs = 0
+        let inner = suite_new("after_fail", "tests/after_fail.crush")
+        suite_test(inner, "passes", || { assert_eq(1, 1, "one") })
+        suite_after_each(inner, || {
+            after_runs = after_runs + 1
+            throw "after boom"
+        })
+        let r = suite_exec(inner, "")
+        assert_eq(r.failed, 1, "hook error fails the test")
+        assert_contains(r.results[0].error, "after boom", "hook error kept")
+        assert_eq(after_runs, 1, "after_each must not be re-run by the error handler")
+    })
+
+    suite_test(s, "suite_exec filter selects cases by substring", || {
+        let inner = suite_new("filter", "tests/filter.crush")
+        suite_test(inner, "alpha one", || { assert_eq(1, 1, "a") })
+        suite_test(inner, "beta", || { assert_eq(1, 1, "b") })
+        suite_test(inner, "alpha two", || { assert_eq(1, 1, "c") })
+        let r = suite_exec(inner, "alpha")
+        assert_eq(len(r.results), 2, "two matches")
+        assert_eq(r.passed, 2, "two passed")
+        assert_eq(r.results[0].name, "alpha one", "first match")
+        assert_eq(r.results[1].name, "alpha two", "second match")
+        let none = suite_exec(inner, "zzz")
+        assert_eq(len(none.results), 0, "no matches")
+        assert_eq(none.passed + none.failed + none.skipped, 0, "no counts")
+        let all = suite_exec(inner, "")
+        assert_eq(len(all.results), 3, "empty filter runs all")
+    })
+
+    suite_test(s, "suite_each failure names the failing row", || {
+        let inner = suite_new("each_fail", "tests/each_fail.crush")
+        suite_each(inner, "rows", [[1, 1], [2, 3]], |row| {
+            assert_eq(row[0], row[1], "equal row")
+        })
+        let r = suite_exec(inner, "")
+        assert_eq(r.failed, 1, "one table failure")
+        assert_contains(r.results[0].error, "row[1]=[2,3]", "failing row index and value")
+        assert_contains(r.results[0].error, "equal row", "inner label kept")
+    })
+
+    suite_test(s, "suite_prop failure reports seed, iteration, input and is reproducible", || {
+        let inner = suite_new("prop_fail", "tests/prop_fail.crush")
+        suite_prop(inner, "fails at iter 2", 7, 5, |i| { return i }, |x| {
+            assert_true(x != 2, "never matches")
+        })
+        let a = suite_exec(inner, "")
+        let b = suite_exec(inner, "")
+        assert_eq(a.failed, 1, "property failed")
+        assert_contains(a.results[0].error, "seed=7", "seed reported")
+        assert_contains(a.results[0].error, "iter=2", "first failing iteration")
+        assert_contains(a.results[0].error, "input=2", "failing input")
+        assert_eq(a.results[0].error, b.results[0].error, "same seed, same failure")
+
+        let seeded = suite_new("prop_seeded", "tests/prop_seeded.crush")
+        suite_prop(seeded, "random", 42, 10, |_i| { return math.random_int(0, 100) }, |x| {
+            assert_eq(x, -1, "always fails")
+        })
+        let c = suite_exec(seeded, "")
+        let d = suite_exec(seeded, "")
+        assert_eq(c.results[0].error, d.results[0].error, "random stream repeats with the seed")
+    })
+
+    suite_test(s, "assertion failure messages name the expectation and value", || {
+        assert_throws(|| { assert_true(false, "flag") }, "expected true: flag", "assert_true")
+        assert_throws(|| { assert_false(true, "flag") }, "expected false: flag", "assert_false")
+        assert_throws(|| { assert_gt(1, 2, "order") }, "order — expected 1 > 2", "assert_gt")
+        assert_throws(|| { assert_lt(2, 1, "order") }, "order — expected 2 < 1", "assert_lt")
+        assert_throws(|| { assert_eq(1, 2, "equal") }, "equal — expected 2, got 1", "assert_eq")
+        assert_throws(|| { assert_ne(1, 1, "different") }, "different — expected value != 1", "assert_ne")
+        assert_throws(|| { assert_eq({"a": 1}, {"a": 2}, "map") }, "\"a\":2", "map expected shown")
+        assert_throws(|| { assert_contains("hello", "z", "contains") }, "expected 'hello' to contain 'z'", "assert_contains")
+        assert_throws(|| { assert_starts_with("hello", "z", "prefix") }, "expected 'hello' to start with 'z'", "assert_starts_with")
+        assert_throws(|| { assert_throws(|| { return 1 }, "boom", "throws") }, "but nothing was thrown", "assert_throws no throw")
+        assert_throws(|| { assert_throws(|| { throw "other" }, "boom", "throws") }, "got 'other'", "assert_throws wrong error")
+        assert_throws(|| { assert_approx(1.0, 2.0, 0.1, "approx") }, "approx", "assert_approx value")
+        assert_throws(|| { assert_approx(1.0, 1.0, 0.0 - 0.1, "approx") }, "eps must be a non-negative number", "negative eps")
+        assert_throws(|| { assert_approx(1.0, 1.0, nan(), "approx") }, "eps must be a non-negative number", "NaN eps")
+        assert_throws(|| { assert_approx(1.0, 1.0, "0.1", "approx") }, "eps must be a non-negative number", "string eps")
+    })
+
+    suite_test(s, "assert_approx accepts the boundary and exact infinities", || {
+        assert_approx(0.0, 0.5, 0.5, "at boundary")
+        assert_approx(1.0, 1.0, 0.0, "zero eps exact")
+        let inf = 1.0e308 * 10.0
+        assert_approx(inf, inf, 0.0, "inf equals inf")
+        assert_approx(0.0 - inf, 0.0 - inf, 0.0, "-inf equals -inf")
+        assert_throws(|| { assert_approx(inf, 0.0 - inf, 1.0, "inf sign") }, "inf sign", "inf != -inf")
+    })
+
+    suite_run(s, "text", "")
+}
