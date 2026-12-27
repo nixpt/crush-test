@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.4] - 2026-12-27
+
+- test: cover suite hooks, filters, reporters and bench; fix after_each double-run (0.1.3)
+
+
 ## 0.1.3
 
 ### Fixed
