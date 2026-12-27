@@ -1,7 +1,7 @@
 @capabilities [time.now_ms]
 
 import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true, assert_gt, assert_lt, assert_throws }
-import crush_bench { bench_new, bench_case, bench_exec, bench_format, bench_compare }
+import crush_bench { bench_new, bench_case, bench_throughput, bench_exec, bench_format, bench_compare }
 
 // Needs --time (run-tests.sh runs tests/timed_*.crush with it).
 
@@ -42,6 +42,49 @@ fn main() {
         assert_throws(|| { bench_case(b, "no-samples", 0, 1, 0, || { return 1 }) }, "samples must be", "samples=0")
         assert_throws(|| { bench_case(b, "no-iters", 0, 0, 3, || { return 1 }) }, "iters must be", "iters=0")
         assert_throws(|| { bench_case(b, "neg-warmup", -1, 1, 3, || { return 1 }) }, "warmup must be", "warmup=-1")
+    })
+
+    suite_test(s, "throughput reports bytes and MiB/s in text and json", || {
+        let b = bench_new("throughput")
+        let payload = str.repeat("a", 1024)
+        bench_throughput(b, "upper", 1024, 1, 1, 3, || {
+            let _s = str.to_upper(payload)
+        })
+        let r = bench_exec(b)
+        let row = r.results[0]
+        assert_eq(row.bytes, 1024, "bytes kept")
+        assert_eq(row.too_fast, false, "measurable")
+        assert_gt(row.mib_sec, 0.0, "MiB/s above zero")
+        let txt = bench_format(r, "text")
+        assert_true(str.contains(txt, "MiB/s="), "text shows MiB/s")
+        let parsed = json.parse(bench_format(r, "json"))
+        assert_eq(parsed.suite, "throughput", "json suite name")
+        assert_eq(parsed.results[0].bytes, 1024, "json bytes")
+        assert_eq(parsed.results[0].too_fast, false, "json too_fast")
+    })
+
+    suite_test(s, "bench_compare: faster, missing and unmeasured cases are not regressions", || {
+        let base = {"suite": "s", "results": [{"name": "a", "p50_ms": 2.0}]}
+        let cur = {"suite": "s", "results": [{"name": "a", "p50_ms": 1.0, "too_fast": false}]}
+        let faster = bench_compare(base, cur, 10.0)
+        assert_eq(faster.ok, true, "2x faster is not a regression")
+        assert_eq(faster.deltas[0].delta_pct, -50.0, "delta is negative")
+        assert_eq(faster.deltas[0].measured, true, "case measured")
+
+        let base2 = {"suite": "s", "results": [{"name": "too_fast", "p50_ms": 1.0}, {"name": "gone", "p50_ms": 1.0}]}
+        let cur2 = {"suite": "s", "results": [{"name": "too_fast", "p50_ms": 0.0, "too_fast": true}, {"name": "new", "p50_ms": 1.0, "too_fast": false}]}
+        let edge = bench_compare(base2, cur2, 10.0)
+        assert_eq(edge.ok, true, "unmeasured or unmatched cases never regress")
+        assert_eq(len(edge.deltas), 1, "only matching case has a delta")
+        assert_eq(edge.deltas[0].name, "too_fast", "matched case name")
+        assert_eq(edge.deltas[0].measured, false, "too_fast is unmeasured")
+        assert_eq(edge.deltas[0].delta_pct, 0.0, "unmeasured delta is zero")
+        assert_eq(len(edge.regressions), 0, "no regressions")
+
+        let base3 = {"suite": "s", "results": []}
+        let empty = bench_compare(base3, cur2, 10.0)
+        assert_eq(empty.ok, true, "empty baseline never regresses")
+        assert_eq(len(empty.deltas), 0, "empty baseline has no deltas")
     })
 
     suite_run(s, "text", "")
